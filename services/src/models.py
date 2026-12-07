@@ -22,6 +22,18 @@ def now() -> datetime:
 CI = {"locale": "en", "strength": 2}
 
 
+def next_seq(counter: str) -> int:
+    """Next number of a named sequence. Atomic via the counters collection."""
+    doc = get_db()["counters"].find_one_and_update({"_id": counter}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
+    return doc["seq"]
+
+
+def monthly_number(prefix: str, counter: str) -> str:
+    """PREFIX-YYMM-NNN; the sequence resets each month."""
+    key = now().strftime("%y%m")
+    return f"{prefix}-{key}-{next_seq(f'{counter}-{key}'):03d}"
+
+
 class User(Document):
     # Case-insensitive collation: "ada lovelace" and "Ada Lovelace" are one user.
     meta = {
@@ -63,6 +75,7 @@ class Item(Document):
     customer_id = ObjectIdField()            # unset = free stock
     order_id = ObjectIdField()
     dispatch_id = ObjectIdField()            # the dispatch sheet it is listed on, if any
+    batch = StringField()                    # STK-YYMM-NNN: free stock added together
     note = StringField()
     created_at = DateTimeField(default=now)
     updated_at = DateTimeField(default=now)
@@ -70,6 +83,10 @@ class Item(Document):
     def save(self, *args, **kwargs):
         self.updated_at = now()
         return super().save(*args, **kwargs)
+
+    @staticmethod
+    def next_batch() -> str:
+        return monthly_number("STK", "stock")
 
     @classmethod
     def from_lines(cls, lines, **fields) -> list["Item"]:
@@ -86,7 +103,7 @@ class Item(Document):
         return {
             "id": str(self.id), "style": self.style, "colour": self.colour, "size": self.size, "knit": self.knit,
             "unit_price": self.unit_price, "status": self.status, "note": self.note,
-            "dispatch_id": str(self.dispatch_id) if self.dispatch_id else None,
+            "dispatch_id": str(self.dispatch_id) if self.dispatch_id else None, "batch": self.batch,
             "created_at": self.created_at.isoformat(), "updated_at": self.updated_at.isoformat(),
         }
 
@@ -129,12 +146,15 @@ class Order(Document):
 
     @staticmethod
     def next_order_number() -> str:
-        """EUP-YYMM-NNN, sequence resets each month. Atomic via a counters collection."""
-        key = now().strftime("%y%m")
-        doc = get_db()["counters"].find_one_and_update(
-            {"_id": f"orders-{key}"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True
-        )
-        return f"EUP-{key}-{doc['seq']:03d}"
+        return monthly_number("EUP", "orders")
+
+    @classmethod
+    def place(cls, customer: "User", lines, notes: str | None = None, **item_fields) -> tuple["Order", list[Item]]:
+        """A new order for `customer`: one item per piece in `lines`, then its status and total rolled up."""
+        order = cls(order_number=cls.next_order_number(), customer_id=customer.id, notes=notes).save()
+        items = Item.from_lines(lines, order_id=order.id, customer_id=customer.id, **item_fields)
+        Item.objects.insert(items)
+        return order.rollup(items), items
 
     def to_json(self, customer: User | None, items: list[Item]) -> dict:
         return {
@@ -165,10 +185,7 @@ class Dispatch(Document):
     @staticmethod
     def next_reference(kind: DispatchKind) -> str:
         """C00012 / S00013: one sequence for both kinds, continuing the spreadsheets (last was 00011)."""
-        doc = get_db()["counters"].find_one_and_update(
-            {"_id": "dispatches"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True
-        )
-        return f"{kind.value[0].upper()}{doc['seq'] + 11:05d}"
+        return f"{kind.value[0].upper()}{next_seq('dispatches') + 11:05d}"
 
     def to_json(self, items: list[dict]) -> dict:
         return {

@@ -29,10 +29,8 @@ def _orders_json(orders: list[Order]) -> list[dict]:
 @router.post("")
 def create_order(body: CreateOrderIn):
     customer = User.find_or_create(body.first_name, body.last_name)
-    order = Order(order_number=Order.next_order_number(), customer_id=customer.id, notes=body.notes).save()
-    items = Item.from_lines(body.items, order_id=order.id, customer_id=customer.id)
-    Item.objects.insert(items)
-    return success(201, order.rollup(items).to_json(customer, items))
+    order, items = Order.place(customer, body.items, notes=body.notes)
+    return success(201, order.to_json(customer, items))
 
 
 @router.get("")

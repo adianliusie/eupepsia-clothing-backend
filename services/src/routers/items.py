@@ -24,10 +24,23 @@ def items_json(items: list[Item]) -> list[dict]:
 
 @router.post("")
 def add_stock(body: AddStockIn):
-    """Finished pieces made without an order: they start ready, with no customer."""
-    items = Item.from_lines(body.items, status=Status.READY.value)
-    Item.objects.insert(items)
-    return success(201, items_json(items))
+    """Finished pieces; they start ready. Lines tagged with a customer become one order per customer;
+    the untagged ones are free stock sharing one batch number."""
+    by_customer: dict[str, list] = {}
+    for line in body.items:
+        key = f"{line.first_name} {line.last_name}".lower() if line.first_name else ""
+        by_customer.setdefault(key, []).append(line)
+
+    created = []
+    if free := by_customer.pop("", None):
+        items = Item.from_lines(free, status=Status.READY.value, batch=Item.next_batch())
+        Item.objects.insert(items)
+        created += items
+    for lines in by_customer.values():
+        customer = User.find_or_create(lines[0].first_name, lines[0].last_name)
+        _, items = Order.place(customer, lines, status=Status.READY.value)
+        created += items
+    return success(201, items_json(created))
 
 
 @router.get("")

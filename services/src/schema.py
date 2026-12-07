@@ -42,8 +42,20 @@ class UpdateStatusIn(BaseModel):
     status: Status
 
 
+class StockLineIn(OrderItemIn):
+    first_name: str | None = None  # with last_name: made for this customer, so it goes on their order
+    last_name: str | None = None
+
+    @model_validator(mode="after")
+    def both_names_or_neither(self):
+        self.first_name, self.last_name = (self.first_name or "").strip() or None, (self.last_name or "").strip() or None
+        if bool(self.first_name) != bool(self.last_name):
+            raise ValueError("give both first_name and last_name, or neither")
+        return self
+
+
 class AddStockIn(BaseModel):
-    items: list[OrderItemIn] = Field(min_length=1)
+    items: list[StockLineIn] = Field(min_length=1)
 
 
 class UpdateItemsIn(BaseModel):
