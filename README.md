@@ -33,10 +33,19 @@ Dev API: https://4uqxfo1oof.execute-api.us-east-1.amazonaws.com/Prod (stack `eup
 | Method | Path | Body |
 |---|---|---|
 | GET | `/catalogue` | – (products, colours, sizes, statuses for the form) |
-| POST | `/orders` | `{first_name, last_name, items: [{style, colour, size, quantity, note?}], notes?}` |
-| GET | `/orders` | query, all optional: `status` (csv, default `pending,processing`, or `all`), `q` (name or order no.), `customer_id`, `order_number` (prefix), `type`, `fabric`, `style` (csv), `colour`, `size`, `from`/`to` (YYYY-MM-DD), `sort` (`-created_at`, `order_number`, `total`, `status`), `page`, `page_size` (≤200). Returns `{items, page, page_size, total}`. Two or more item filters must match the same item. |
+| POST | `/orders` | `{first_name, last_name, items: [{style, colour, size, knit?, quantity, note?}], notes?}`. Creates one item per piece. |
+| GET | `/orders` | query, all optional: `status` (csv, default `ordered`, or `all`), `q` (name or order no.), `customer_id`, `order_number` (prefix), `type`, `fabric`, `style` (csv), `colour`, `size`, `from`/`to` (YYYY-MM-DD), `sort` (`-created_at`, `order_number`, `total`, `status`), `page`, `page_size` (≤200). Returns `{items, page, page_size, total}`. Item filters must all match the same item. |
 | GET | `/orders/{id}` | – |
-| PATCH | `/orders/{id}/status` | `{status}` |
+| PATCH | `/orders/{id}/status` | `{status}`. Moves every item in the order that isn't cancelled. |
+| POST | `/items` | `{items: [{style, colour, size, knit?, quantity, note?}]}`. Finished stock with no customer: created `ready`. |
+| GET | `/items` | query, all optional: `status` (csv, default `ready` = in stock, or `all`), `free=true`, `undispatched=true`, `type`, `fabric`, `style` (csv), `colour`, `size`, `customer_id`, `order_id`. Returns `{items, total}`, newest 1000. |
+| PATCH | `/items` | `{ids, status?, note?}`. Updates those items and rolls up their orders. |
+| POST | `/dispatches` | `{kind: consignment or sale, item_ids, note?}`. Lists ready items on a new sheet (reference `C000NN` / `S000NN`); their status doesn't change. |
+| GET | `/dispatches` | –. The newest 100, each with its items. |
+| POST | `/dispatches/{id}/deliver` | –. Confirms the drop-off: the sheet's ready items become delivered. |
+| DELETE | `/dispatches/{id}` | –. Only before delivery; frees its items. |
 | GET | `/users` | – |
+
+An item is one physical garment; an order's status and total are rolled up from its items (the least advanced item that isn't cancelled). Statuses: `ordered` (not yet made), `ready` (made, in the warehouse), `delivered`, `cancelled`.
 
 Responses are `{success, message, data}`.

@@ -7,7 +7,7 @@ from mongoengine.connection import ConnectionFailure, get_connection
 
 from src.catalogue import catalogue_json
 from src.config import settings
-from src.routers import orders, users
+from src.routers import dispatches, items, orders, users
 from src.utils.responses import error, success
 
 logger = Logger()
@@ -16,6 +16,8 @@ logger = Logger()
 app = APIGatewayRestResolver(cors=CORSConfig(allow_origin="*"), enable_validation=True)
 app.include_router(orders.router, prefix="/orders")
 app.include_router(users.router, prefix="/users")
+app.include_router(items.router, prefix="/items")
+app.include_router(dispatches.router, prefix="/dispatches")
 
 
 @app.get("/catalogue")
